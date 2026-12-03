@@ -43,17 +43,10 @@ Pods up, SSH in, pods down: no proxy, no backups, no day branches. Install the l
 `config.env.example` match the release's `SHA256SUMS`.
 
 ```bash
-(set -eu; mkdir -p ~/arena; cd ~/arena
-  t=$(uname -m | sed s/arm64/aarch64/)-$(uname -s | sed 's/Linux/unknown-linux-gnu/;s/Darwin/apple-darwin/')
-  for f in arena-$t arena-tui-$t SHA256SUMS config.env.example; do
-    curl -fsSLO https://github.com/nickypro/arena-infra-rs/releases/latest/download/$f; done
-  grep -e "-$t\$" -e " config.env.example\$" SHA256SUMS > sums
-  [ $(wc -l < sums) -eq 3 ] || { echo "SHA256SUMS doesn't list all three" >&2; exit 1; }
-  c=shasum; command -v $c >/dev/null || c=sha256sum; $c -c sums
-  mv arena-$t arena; mv arena-tui-$t arena-tui; chmod +x arena arena-tui; rm sums; ./arena --version)
+curl -fsSL https://raw.githubusercontent.com/nickypro/arena-infra-rs/master/install.sh | sh
 ```
 
-Once it prints `arena <version>`, make the key your pods will let in and a `config.env` to set
+Once it reports a successful install, make the key your pods will let in and a `config.env` to set
 the four keys below in (`config set` prompts, and never echoes the value). Built
 [from source](#1-install) instead? Copy `target/release/arena`, `target/release/arena-tui` and
 `config.env.example` into `~/arena` first.
@@ -155,24 +148,17 @@ The cohort route, in order. Only want pods? [The TL;DR](#just-want-some-gpu-pods
 Every release has `arena` and `arena-tui` for Linux (x86_64 and arm64; glibc 2.35 or newer, as
 on Ubuntu 22.04) and for macOS 11 or newer (Apple silicon and Intel). This picks yours, checks it
 against the release's `SHA256SUMS`, and puts both binaries and `config.env.example` in `~/arena`
-(the same block as the TL;DR's):
+(the same command as in the TL;DR):
 
 ```bash
-(set -eu; mkdir -p ~/arena; cd ~/arena
-  t=$(uname -m | sed s/arm64/aarch64/)-$(uname -s | sed 's/Linux/unknown-linux-gnu/;s/Darwin/apple-darwin/')
-  for f in arena-$t arena-tui-$t SHA256SUMS config.env.example; do
-    curl -fsSLO https://github.com/nickypro/arena-infra-rs/releases/latest/download/$f; done
-  grep -e "-$t\$" -e " config.env.example\$" SHA256SUMS > sums
-  [ $(wc -l < sums) -eq 3 ] || { echo "SHA256SUMS doesn't list all three" >&2; exit 1; }
-  c=shasum; command -v $c >/dev/null || c=sha256sum; $c -c sums
-  mv arena-$t arena; mv arena-tui-$t arena-tui; chmod +x arena arena-tui; rm sums; ./arena --version)
+curl -fsSL https://raw.githubusercontent.com/nickypro/arena-infra-rs/master/install.sh | sh
 ```
 
 Nothing is installed unless all three match. Run again, it installs the latest release over the
 one there (`arena update` does that too, and verifies more: below).
 
 Put `~/arena` on your `PATH`, or alias `arena` as the TL;DR does: `arena tui` starts the
-`arena-tui` beside it. On Windows, run the block in [WSL](https://learn.microsoft.com/windows/wsl/install)
+`arena-tui` beside it. On Windows, run the installer in [WSL](https://learn.microsoft.com/windows/wsl/install)
 (Ubuntu): the Linux binaries work there. On a Mac, pulling backups (`pods pull`, `pods backup`)
 needs rsync 3 (`brew install rsync`): macOS's own lacks options arena uses. The control box's
 side (cron backups, the proxy) is tested on Linux only.

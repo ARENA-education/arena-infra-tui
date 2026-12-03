@@ -114,7 +114,7 @@ GPU/progress dashboard, proxy/port-forwarding), behind a CLI and an interactive 
 ### Installing
 
 Each release has `arena` and `arena-tui` for Linux (x86_64 and arm64, glibc 2.35 or newer) and
-macOS 11 or newer (Apple silicon and Intel). [The README's install block](../README.md#1-install)
+macOS 11 or newer (Apple silicon and Intel). [The installer](../README.md#1-install)
 picks this platform's pair by `uname`, checks it against the release's `SHA256SUMS`, and puts it
 in `~/arena` with `config.env.example`. On Windows, run the Linux pair in WSL. Keep `arena-tui`
 beside `arena`: `arena tui` starts the one next to it, and `update` replaces both there. From
