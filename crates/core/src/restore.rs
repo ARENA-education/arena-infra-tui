@@ -640,6 +640,10 @@ mod tests {
             eprintln!("rsync not installed — skipping");
             return;
         }
+        if !fake_ssh::rsync_writes_through_dirlinks() {
+            eprintln!("this rsync won't write through a --keep-dirlinks link (ELOOP) — skipping");
+            return;
+        }
         let t = tmp("real");
         let fake = fake_ssh::install(&t.0);
         // The backup (pull's layout): the repo tree, a notebook, keys/rc files that must not go back.
@@ -701,6 +705,10 @@ mod tests {
         use crate::volume::fake_ssh;
         if !fake_ssh::have_rsync() {
             eprintln!("rsync not installed — skipping");
+            return;
+        }
+        if !fake_ssh::rsync_writes_through_dirlinks() {
+            eprintln!("this rsync won't write through a --keep-dirlinks link (ELOOP) — skipping");
             return;
         }
         let t = tmp("newer");

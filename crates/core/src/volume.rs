@@ -800,6 +800,28 @@ pub(crate) mod fake_ssh {
         std::process::Command::new("rsync").arg("--version").output().is_ok()
     }
 
+    /// Whether this rsync writes into a directory through a symlink to it under `--keep-dirlinks`.
+    /// Rsync with the 2025 symlink fixes (Homebrew 3.5, Ubuntu 24.04's patched 3.2.x) refuses
+    /// (ELOOP), so the tests that stand a pod's repo-on-the-volume link up locally skip there.
+    pub fn rsync_writes_through_dirlinks() -> bool {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        let dir = std::env::temp_dir().join(format!("arena-dirlink-probe-{}-{stamp}", std::process::id()));
+        let (src, dst, real) = (dir.join("src"), dir.join("dst"), dir.join("real"));
+        let made = std::fs::create_dir_all(src.join("link"))
+            .and_then(|()| std::fs::create_dir_all(&dst))
+            .and_then(|()| std::fs::create_dir_all(&real))
+            .and_then(|()| std::fs::write(src.join("link/f"), "x"))
+            .and_then(|()| std::os::unix::fs::symlink(&real, dst.join("link")));
+        let ok = made.is_ok()
+            && std::process::Command::new("rsync")
+                .args(["-a", "--keep-dirlinks", &format!("{}/", src.display()), &format!("{}/", dst.display())])
+                .output()
+                .is_ok_and(|o| o.status.success())
+            && real.join("f").is_file();
+        let _ = std::fs::remove_dir_all(&dir);
+        ok
+    }
+
     /// Run the real rsync with `args`, the "pod" being `home`; panics with stderr on failure.
     pub fn rsync(args: &[String], home: &Path) {
         let out = std::process::Command::new("rsync").args(args).env("FAKE_HOME", home).output().unwrap();
