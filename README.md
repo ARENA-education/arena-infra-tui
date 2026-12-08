@@ -6,7 +6,7 @@
 
 **One CLI and a live dashboard for running an [ARENA](https://arena.education/) cohort's GPU pods**
 
-[![CI](https://github.com/nickypro/arena-infra-rs/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/nickypro/arena-infra-rs/actions/workflows/ci.yml)
+[![CI](https://github.com/ARENA-education/arena-infra-tui/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ARENA-education/arena-infra-tui/actions/workflows/ci.yml)
 [![Rust 1.96](https://img.shields.io/badge/rust-1.96-orange?logo=rust)](.github/workflows/ci.yml)
 [![Providers](https://img.shields.io/badge/providers-RunPod%20%C2%B7%20Vast%20%C2%B7%20Hetzner%20%C2%B7%20Shadeform-blue)](docs/REFERENCE.md#providers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -46,7 +46,7 @@ Pods up, SSH in, pods down: no proxy, no backups, no day branches. Install the l
 (set -eu; mkdir -p ~/arena; cd ~/arena
   t=$(uname -m | sed s/arm64/aarch64/)-$(uname -s | sed 's/Linux/unknown-linux-gnu/;s/Darwin/apple-darwin/')
   for f in arena-$t arena-tui-$t SHA256SUMS config.env.example; do
-    curl -fsSLO https://github.com/nickypro/arena-infra-rs/releases/latest/download/$f; done
+    curl -fsSLO https://github.com/ARENA-education/arena-infra-tui/releases/latest/download/$f; done
   grep -e "-$t\$" -e " config.env.example\$" SHA256SUMS > sums
   [ $(wc -l < sums) -eq 3 ] || { echo "SHA256SUMS doesn't list all three" >&2; exit 1; }
   c=shasum; command -v $c >/dev/null || c=sha256sum; $c -c sums
@@ -161,7 +161,7 @@ against the release's `SHA256SUMS`, and puts both binaries and `config.env.examp
 (set -eu; mkdir -p ~/arena; cd ~/arena
   t=$(uname -m | sed s/arm64/aarch64/)-$(uname -s | sed 's/Linux/unknown-linux-gnu/;s/Darwin/apple-darwin/')
   for f in arena-$t arena-tui-$t SHA256SUMS config.env.example; do
-    curl -fsSLO https://github.com/nickypro/arena-infra-rs/releases/latest/download/$f; done
+    curl -fsSLO https://github.com/ARENA-education/arena-infra-tui/releases/latest/download/$f; done
   grep -e "-$t\$" -e " config.env.example\$" SHA256SUMS > sums
   [ $(wc -l < sums) -eq 3 ] || { echo "SHA256SUMS doesn't list all three" >&2; exit 1; }
   c=shasum; command -v $c >/dev/null || c=sha256sum; $c -c sums
@@ -181,15 +181,15 @@ To check the build provenance as well (`arena update` does it by itself), each f
 the same run:
 
 ```bash
-gh attestation verify <file> --repo nickypro/arena-infra-rs --deny-self-hosted-runners \
-  --cert-identity https://github.com/nickypro/arena-infra-rs/.github/workflows/release.yml@refs/heads/master \
+gh attestation verify <file> --repo ARENA-education/arena-infra-tui --deny-self-hosted-runners \
+  --cert-identity https://github.com/ARENA-education/arena-infra-tui/.github/workflows/release.yml@refs/heads/master \
   --source-ref refs/heads/master --format json --jq '.[0].verificationResult.signature.certificate.runInvocationURI'
 ```
 
 Or build from source (Rust 1.96), and keep the two binaries side by side:
 
 ```bash
-git clone https://github.com/nickypro/arena-infra-rs.git && cd arena-infra-rs
+git clone https://github.com/ARENA-education/arena-infra-tui.git && cd arena-infra-tui
 cargo build --release      # target/release/arena and target/release/arena-tui
 ```
 
@@ -537,12 +537,12 @@ Without a tokens file, `CLAUDE_CODE_OAUTH_TOKEN` is a pool of one, as before.
 ## Tell us what hurts
 
 Had to work around arena, or did it get in your way?
-[File a pain point](https://github.com/nickypro/arena-infra-rs/issues/new?template=pain-point.yml):
+[File a pain point](https://github.com/ARENA-education/arena-infra-tui/issues/new?template=pain-point.yml):
 what you were trying to do, what happened, how you got round it, and what you'd want arena to do.
 Agents can file them too (below). **This repo is public**: leave out IPs, hostnames of private
 machines, keys and tokens, and participants' names and emails. Write `<pod>`, `<ip>` or
 `<participant>` instead, and keep the private details in your own notes. The open ones are the
-[`pain-point` issues](https://github.com/nickypro/arena-infra-rs/issues?q=is%3Aissue+is%3Aopen+label%3Apain-point).
+[`pain-point` issues](https://github.com/ARENA-education/arena-infra-tui/issues?q=is%3Aissue+is%3Aopen+label%3Apain-point).
 
 <details>
 <summary>For your CLAUDE.md (or AGENTS.md): let your agents file them</summary>
@@ -552,9 +552,9 @@ machines, keys and tokens, and participants' names and emails. Write `<pod>`, `<
 When arena gets in your way, file a pain point on its public repo, one per problem. That covers
 working around it, redoing something by hand, reading its source to find out what it did, or
 reaching for a provider's console. Search first and comment on a match instead:
-`gh issue list --repo nickypro/arena-infra-rs --label pain-point --search "<words>"`. To file one:
+`gh issue list --repo ARENA-education/arena-infra-tui --label pain-point --search "<words>"`. To file one:
 
-    gh issue create --repo nickypro/arena-infra-rs --label pain-point \
+    gh issue create --repo ARENA-education/arena-infra-tui --label pain-point \
       --title "pain: <what got in the way>" --body-file pain.md
 
 Give pain.md these sections: **Trying to do**, **What happened** (the command and its output,

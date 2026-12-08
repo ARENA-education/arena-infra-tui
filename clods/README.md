@@ -16,7 +16,7 @@ until you pick a default.
   profiles/       this machine's profiles + default (this machine's)
 ```
 
-clods lives in `clods/` of [arena-infra-rs](https://github.com/nickypro/arena-infra-rs), and
+clods lives in `clods/` of [arena-infra-rs](https://github.com/ARENA-education/arena-infra-tui), and
 the `arena` binary carries a copy of it.
 
 ## Set up

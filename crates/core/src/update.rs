@@ -29,7 +29,7 @@ use crate::attest;
 pub type Result<T> = std::result::Result<T, String>;
 
 /// The repository's API base: releases are read from `{REPO_API}/releases/latest`.
-pub const REPO_API: &str = "https://api.github.com/repos/nickypro/arena-infra-rs";
+pub const REPO_API: &str = "https://api.github.com/repos/ARENA-education/arena-infra-tui";
 
 /// The largest asset downloaded (a release binary is ~20 MB).
 const MAX_ASSET_BYTES: usize = 200 << 20;

@@ -89,7 +89,7 @@ pub struct Expected {
 /// This repository's release workflow, on master, started by CI's success: what `arena update`
 /// installs from.
 pub const RELEASE: Expected = Expected {
-    repo: "nickypro/arena-infra-rs",
+    repo: "ARENA-education/arena-infra-tui",
     repo_id: "1368824951",
     workflow: ".github/workflows/release.yml",
     git_ref: "refs/heads/master",

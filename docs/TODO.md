@@ -2,7 +2,7 @@
 
 _Last checked against the code: 2026-10-30._ Something else got in your way? File it as a
 [pain point](../README.md#tell-us-what-hurts); the open ones are the repo's
-[`pain-point` issues](https://github.com/nickypro/arena-infra-rs/issues?q=is%3Aissue+is%3Aopen+label%3Apain-point).
+[`pain-point` issues](https://github.com/ARENA-education/arena-infra-tui/issues?q=is%3Aissue+is%3Aopen+label%3Apain-point).
 
 ## Copying a pod needs rsync on both pods
 `replace` and `migrate copy` (direct pod-to-pod, and via this box) run `rsync` on the source and
