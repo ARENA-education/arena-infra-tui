@@ -45,13 +45,16 @@ use crate::ssh::SshTarget;
 /// Settings for provisioning, from the `GIT_SSH_KEY_*` / `ARENA_REPO_*` config keys.
 #[derive(Debug, Clone)]
 pub struct SetupConfig {
-    /// Local path to the git deploy key (the scp *source*).
-    pub key_local: String,
+    /// Local path to the git deploy key (the scp *source*), `GIT_SSH_KEY_LOCAL`. `None` (unset):
+    /// no key is copied or wired to github.com, and `origin` is the repo's public https URL — a
+    /// pod can pull the course but backups can't push.
+    pub key_local: Option<String>,
     /// Where the key lands on the pod (`GIT_SSH_KEY_REMOTE`).
     pub key_remote: String,
     /// The ARENA checkout path on the pod.
     pub repo_path: String,
-    /// `git@github.com:owner/name.git`.
+    /// `git@github.com:owner/name.git` with a deploy key, `https://github.com/owner/name.git`
+    /// without one ([`repo_owner`] / [`repo_name`]).
     pub repo_url: String,
     /// The public course repo, added to the checkout as its `upstream` remote when it has none
     /// ([`upstream_url`]; `None`: no such remote is added).
@@ -81,27 +84,42 @@ pub struct SetupConfig {
     pub agent_notes: Option<crate::agent_notes::AgentNotes>,
 }
 
-/// The ARENA checkout's path on a machine: `BACKUP_REPO_PATH`, else `/root/<ARENA_REPO_NAME>`.
+/// The cohort repo's owner when `ARENA_REPO_OWNER` is unset or empty: the public course's.
+pub const DEFAULT_REPO_OWNER: &str = "ARENA-education";
+/// The cohort repo's name when `ARENA_REPO_NAME` is unset or empty: the public course's.
+pub const DEFAULT_REPO_NAME: &str = "ARENA_materials";
+
+/// `ARENA_REPO_OWNER`, else [`DEFAULT_REPO_OWNER`] (unset or empty). Pure.
+pub fn repo_owner(cfg: &Config) -> &str {
+    cfg.get("ARENA_REPO_OWNER").map(str::trim).filter(|v| !v.is_empty()).unwrap_or(DEFAULT_REPO_OWNER)
+}
+
+/// `ARENA_REPO_NAME`, else [`DEFAULT_REPO_NAME`] (unset or empty). Pure.
+pub fn repo_name(cfg: &Config) -> &str {
+    cfg.get("ARENA_REPO_NAME").map(str::trim).filter(|v| !v.is_empty()).unwrap_or(DEFAULT_REPO_NAME)
+}
+
+/// The ARENA checkout's path on a machine: `BACKUP_REPO_PATH`, else `/root/<ARENA_REPO_NAME>`
+/// ([`repo_name`]). Always `Ok` now that the name has a default; kept a `Result` for its callers.
 pub fn repo_path(cfg: &Config) -> Result<String> {
     if let Some(path) = cfg.get("BACKUP_REPO_PATH") {
         return Ok(path.to_string());
     }
-    let name = cfg.get("ARENA_REPO_NAME").ok_or_else(|| Error::Config("missing ARENA_REPO_NAME".into()))?;
-    Ok(format!("/root/{name}"))
+    Ok(format!("/root/{}", repo_name(cfg)))
 }
 
 impl SetupConfig {
     pub fn from_config(cfg: &Config) -> Result<Self> {
-        let owner = cfg
-            .get("ARENA_REPO_OWNER")
-            .ok_or_else(|| Error::Config("missing ARENA_REPO_OWNER".into()))?;
-        let name = cfg
-            .get("ARENA_REPO_NAME")
-            .ok_or_else(|| Error::Config("missing ARENA_REPO_NAME".into()))?;
-        let key_local = cfg
-            .get("GIT_SSH_KEY_LOCAL")
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| Error::Config("missing GIT_SSH_KEY_LOCAL (the key to copy)".into()))?;
+        let (owner, name) = (repo_owner(cfg), repo_name(cfg));
+        // Resolve to a readable copy (prefer ~/.ssh/<name> if the configured path isn't
+        // readable), same as the shared key — so `setup` works when run as a user that can't
+        // read the configured /root path. No key: the repo's public https URL, nothing to copy.
+        let key_local = cfg.get("GIT_SSH_KEY_LOCAL").map(str::trim).filter(|s| !s.is_empty()).map(crate::ssh::resolve_key_path);
+        let repo_url = if key_local.is_some() {
+            format!("git@github.com:{owner}/{name}.git")
+        } else {
+            format!("https://github.com/{owner}/{name}.git")
+        };
         let repo_path = repo_path(cfg)?;
         let vscode = crate::vscode::VscodeSetup::from_config(cfg, &repo_path)?;
         let relocate = crate::volume::relocation_enabled(cfg.get("REPO_ON_VOLUME"))?;
@@ -109,13 +127,10 @@ impl SetupConfig {
         let agent_notes = crate::agent_notes::enabled(cfg.get("AGENT_NOTES"))?
             .then(|| crate::agent_notes::AgentNotes::new(cfg.get("CONDA_ENV").unwrap_or("arena-env"), &repo_path));
         Ok(Self {
-            // Resolve to a readable copy (prefer ~/.ssh/<name> if the configured path
-            // isn't readable), same as the shared key — so `setup` works when run as a
-            // user that can't read the configured /root path.
-            key_local: crate::ssh::resolve_key_path(key_local),
+            key_local,
             key_remote: cfg.get("GIT_SSH_KEY_REMOTE").unwrap_or("/root/.ssh/id_ed25519").to_string(),
             repo_path,
-            repo_url: format!("git@github.com:{owner}/{name}.git"),
+            repo_url,
             upstream_url: upstream_url(cfg)?,
             branch: cfg.get("DEFAULT_BRANCH").unwrap_or("main").to_string(),
             prefix: cfg.get("MACHINE_NAME_PREFIX").unwrap_or("arena").to_string(),
@@ -156,7 +171,8 @@ impl SetupConfig {
         }
         // The key as copied may keep an older file's mode (scp leaves an existing file's): 0600
         // first, which ssh-keygen wants of a private key (the config step's own chmod is before).
-        let key = &self.key_remote;
+        // No deploy key configured: none was copied, nothing to derive.
+        let Some(key) = self.deploy_key() else { return ak };
         ak.push_str(&format!(
             " && chmod 600 {qkey} && PUB=$(ssh-keygen -y -f {key} 2>/dev/null) && \
              (grep -qxF \"$PUB\" \"$HOME/.ssh/authorized_keys\" || echo \"$PUB\" >> \"$HOME/.ssh/authorized_keys\")",
@@ -169,11 +185,13 @@ impl SetupConfig {
     /// mirrors `setup_em.sh --force` (hard-reset onto the default branch).
     pub fn remote_command(&self, machine_name: &str, force: bool) -> String {
         let q = shell_quote;
-        let key = &self.key_remote;
 
-        let ssh_config = self.github_ssh_config();
-
-        let mut steps = vec!["set -e".to_string(), format!("chmod 600 {}", q(key)), ssh_config, self.authorized_keys_command()];
+        let mut steps = vec!["set -e".to_string()];
+        if let Some(key) = self.deploy_key() {
+            steps.push(format!("chmod 600 {}", q(key)));
+            steps.push(self.github_ssh_config());
+        }
+        steps.push(self.authorized_keys_command());
         // The relocation onto the volume is its own step, before this one; one whose ssh client
         // timed out can still be copying on the pod — wait for it (bounded) before the update.
         steps.push(crate::volume::relocation_wait_command());
@@ -243,6 +261,11 @@ ZSH_BIN=$(command -v zsh); [ -n "$ZSH_BIN" ] && chsh -s "$ZSH_BIN" "$(id -un)" >
         steps.join("; ")
     }
 
+    /// The deploy key's path on the pod, when one is configured (`GIT_SSH_KEY_LOCAL`).
+    pub fn deploy_key(&self) -> Option<&str> {
+        self.key_local.as_ref().map(|_| self.key_remote.as_str())
+    }
+
     /// Idempotent github.com block in ~/.ssh/config pointing at the deploy key.
     fn github_ssh_config(&self) -> String {
         let key = &self.key_remote;
@@ -264,13 +287,18 @@ ZSH_BIN=$(command -v zsh); [ -n "$ZSH_BIN" ] && chsh -s "$ZSH_BIN" "$(id -un)" >
     /// script clones it).
     pub fn bare_vm_repo_update_command(&self, force: bool) -> String {
         let q = shell_quote;
+        // No deploy key: `origin` is https, nothing to wire.
+        let wire_key = self.deploy_key().map_or_else(String::new, |key| {
+            format!(
+                "chmod 600 {key}; {ssh_config}; \
+                 (grep -qs '^github.com ' \"$HOME/.ssh/known_hosts\" || ssh-keyscan github.com >> \"$HOME/.ssh/known_hosts\" 2>/dev/null) || true; ",
+                key = q(key),
+                ssh_config = self.github_ssh_config(),
+            )
+        });
         format!(
-            "if [ -d {repo}/.git ]; then set -e; chmod 600 {key}; {ssh_config}; \
-             (grep -qs '^github.com ' \"$HOME/.ssh/known_hosts\" || ssh-keyscan github.com >> \"$HOME/.ssh/known_hosts\" 2>/dev/null) || true; \
-             {update}; else echo 'no checkout yet: the setup script clones it'; fi",
+            "if [ -d {repo}/.git ]; then set -e; {wire_key}{update}; else echo 'no checkout yet: the setup script clones it'; fi",
             repo = q(&self.repo_path),
-            key = q(&self.key_remote),
-            ssh_config = self.github_ssh_config(),
             update = self.repo_update_command(force),
         )
     }
@@ -461,8 +489,7 @@ pub fn upstream_url(cfg: &Config) -> Result<Option<String>> {
             "ARENA_UPSTREAM_REPO must be owner/name (e.g. {DEFAULT_UPSTREAM_REPO}) or its GitHub URL, or none, not {raw:?}"
         )));
     };
-    let same = |key: &str, v: &str| cfg.get(key).is_some_and(|c| c.trim().eq_ignore_ascii_case(v));
-    if same("ARENA_REPO_OWNER", owner) && same("ARENA_REPO_NAME", name) {
+    if repo_owner(cfg).eq_ignore_ascii_case(owner) && repo_name(cfg).eq_ignore_ascii_case(name) {
         return Ok(None);
     }
     Ok(Some(format!("https://github.com/{owner}/{name}.git")))
@@ -723,19 +750,20 @@ pub fn provisioning_steps(
     hetzner_script_local: &str,
     timeouts: &SetupTimeouts,
 ) -> Vec<ProvisionStep> {
-    let copy_key = ProvisionStep::Scp {
+    // No deploy key configured: nothing to copy (the repo is cloned over https).
+    let copy_key = scfg.key_local.as_ref().map(|local| ProvisionStep::Scp {
         label: "copy deploy key",
-        local: scfg.key_local.clone(),
+        local: local.clone(),
         remote: scfg.key_remote.clone(),
         timeout: timeouts.copy,
-    };
+    });
+    let repo_key = scfg.deploy_key().map_or_else(String::new, |k| format!(" REPO_KEY={}", shell_quote(k)));
     // The bare-VM script adds the `upstream` remote itself (as the image path's repo update does).
     let upstream = scfg.upstream_url.as_ref().map_or_else(String::new, |u| format!("UPSTREAM_URL={} ", shell_quote(u)));
     let mut steps = match bare_vm(provider) {
         Some(BareVm::Cpu) => vec![
             // Copy the git deploy key first, so the script can clone (and later push to)
             // the PRIVATE cohort repo over SSH — not just the public mirror.
-            copy_key,
             ProvisionStep::Scp {
                 label: "copy hetzner setup script",
                 local: hetzner_script_local.to_string(),
@@ -748,17 +776,15 @@ pub fn provisioning_steps(
             ProvisionStep::Run {
                 label: "hetzner setup script",
                 cmd: format!(
-                    "ARENA_SWAP_GB={} {upstream}REPO_URL={} REPO_DIR={} REPO_KEY={} bash /root/hetzner_setup.sh",
+                    "ARENA_SWAP_GB={} {upstream}REPO_URL={} REPO_DIR={}{repo_key} bash /root/hetzner_setup.sh",
                     scfg.swap_gb,
                     shell_quote(&scfg.repo_url),
                     shell_quote(&scfg.repo_path),
-                    shell_quote(&scfg.key_remote),
                 ),
                 timeout: timeouts.bare_vm,
             },
         ],
         Some(BareVm::Gpu) => vec![
-            copy_key,
             ProvisionStep::Scp {
                 label: "copy bare-VM setup script",
                 local: hetzner_script_local.to_string(),
@@ -768,18 +794,17 @@ pub fn provisioning_steps(
             ProvisionStep::Run {
                 label: "GPU VM setup script",
                 cmd: format!(
-                    "ARENA_GPU=1 ARENA_MACHINE_NAME={} ARENA_SWAP_GB={} {upstream}REPO_URL={} REPO_DIR={} REPO_KEY={} bash /root/hetzner_setup.sh",
+                    "ARENA_GPU=1 ARENA_MACHINE_NAME={} ARENA_SWAP_GB={} {upstream}REPO_URL={} REPO_DIR={}{repo_key} bash /root/hetzner_setup.sh",
                     shell_quote(name),
                     scfg.swap_gb,
                     shell_quote(&scfg.repo_url),
                     shell_quote(&scfg.repo_path),
-                    shell_quote(&scfg.key_remote),
                 ),
                 timeout: timeouts.bare_vm,
             },
         ],
         None => {
-            let mut v = vec![copy_key];
+            let mut v = Vec::new();
             let relocation = scfg.relocate.then(|| crate::volume::relocation_command(&scfg.repo_path, timeouts.relocate));
             if let Some(cmd) = relocation.flatten() {
                 v.push(ProvisionStep::Optional {
@@ -797,6 +822,12 @@ pub fn provisioning_steps(
             v
         }
     };
+    // The deploy key goes first everywhere (the steps after it wire and use it); `at` is the
+    // next step's place.
+    let at = usize::from(copy_key.is_some());
+    if let Some(copy) = copy_key {
+        steps.insert(0, copy);
+    }
     // A bare VM's script authorizes no key, and its create authorized only what the provider
     // was given (Hetzner: the project's cohort key, plus cloud-init's — which `--api-json
     // user_data` replaces): every machine's keys, right after the deploy key is there to derive
@@ -804,7 +835,7 @@ pub fn provisioning_steps(
     // VM reachable with the deploy and admin keys. (Image-based pods do it in their config step.)
     if bare_vm(provider).is_some() {
         steps.insert(
-            1,
+            at,
             ProvisionStep::Run { label: AUTHORIZE_LABEL, cmd: scfg.authorized_keys_command(), timeout: timeouts.config },
         );
     }
@@ -814,7 +845,7 @@ pub fn provisioning_steps(
     // to run then.
     if let Some(cmd) = hostname_is_machine_name(provider).then(|| hostname_command(name)).flatten() {
         steps.insert(
-            2,
+            at + 1,
             ProvisionStep::Optional {
                 label: HOSTNAME_LABEL,
                 cmd,
@@ -1287,7 +1318,7 @@ mod tests {
 
     fn cfg() -> SetupConfig {
         SetupConfig {
-            key_local: "/root/.ssh/arena_infra_key".into(),
+            key_local: Some("/root/.ssh/arena_infra_key".into()),
             key_remote: "/root/.ssh/id_ed25519".into(),
             repo_path: "/root/ARENA_3.0".into(),
             repo_url: "git@github.com:styme3279/ARENA_3.0.git".into(),
@@ -1504,6 +1535,40 @@ mod tests {
         assert!(from("ARENA_UPSTREAM_REPO=x y\n").is_err());
     }
 
+    /// With no repo or deploy key configured, setup still runs: the public course repo over
+    /// https, no key copied, wired or derived, and no `upstream` (it would be origin again).
+    #[test]
+    fn an_empty_config_sets_up_the_public_course_repo_over_https() {
+        let scfg = SetupConfig::from_config(&Config::parse("")).unwrap();
+        assert_eq!(scfg.repo_url, "https://github.com/ARENA-education/ARENA_materials.git");
+        assert_eq!(scfg.repo_path, "/root/ARENA_materials");
+        assert_eq!((scfg.key_local.as_deref(), scfg.deploy_key(), scfg.upstream_url.as_deref()), (None, None, None));
+        // Half a repo configured: the other half is the default's.
+        let half = SetupConfig::from_config(&Config::parse("ARENA_REPO_OWNER=me\n")).unwrap();
+        assert_eq!(half.repo_url, "https://github.com/me/ARENA_materials.git");
+        assert_eq!(half.upstream_url.as_deref(), Some("https://github.com/ARENA-education/ARENA_materials.git"));
+        // A key: the ssh URL, as before.
+        let keyed = SetupConfig::from_config(&Config::parse("GIT_SSH_KEY_LOCAL=/k\n")).unwrap();
+        assert_eq!(keyed.repo_url, "git@github.com:ARENA-education/ARENA_materials.git");
+        assert_eq!(keyed.deploy_key(), Some("/root/.ssh/id_ed25519"));
+
+        let key = "/root/.ssh/id_ed25519";
+        let cmd = scfg.remote_command("arena-apple", false);
+        assert!(!cmd.contains(key) && !cmd.contains("Host github.com"), "{cmd}");
+        assert!(cmd.contains("git remote set-url origin 'https://github.com/ARENA-education/ARENA_materials.git'"), "{cmd}");
+        let vm = scfg.bare_vm_repo_update_command(false);
+        assert!(!vm.contains(key) && !vm.contains("ssh-keyscan"), "{vm}");
+        let t = SetupTimeouts::default();
+        for provider in ["hetzner", "shadeform", "runpod"] {
+            let steps = provisioning_steps(provider, &scfg, "arena-apple", false, "/tmp/h.sh", &t);
+            assert!(steps.iter().all(|s| s.label() != "copy deploy key"), "{provider}: {steps:?}");
+            assert!(!format!("{steps:?}").contains("REPO_KEY"), "{provider}: {steps:?}");
+        }
+        // The bare VM's order is kept: keys authorized first, then the hostname, then the script.
+        let labels: Vec<_> = provisioning_steps("hetzner", &scfg, "arena-apple", false, "/tmp/h.sh", &t).iter().map(ProvisionStep::label).collect();
+        assert_eq!(&labels[..3], [AUTHORIZE_LABEL, HOSTNAME_LABEL, "copy hetzner setup script"]);
+    }
+
     /// Both setup paths add it: the image's repo update (after origin's re-point, before the
     /// fetch; never fatal), and the bare-VM script, through `UPSTREAM_URL`.
     #[test]
@@ -1571,7 +1636,7 @@ mod tests {
 
     fn steps_cfg() -> SetupConfig {
         SetupConfig {
-            key_local: "/local/key".into(),
+            key_local: Some("/local/key".into()),
             key_remote: "/root/.ssh/id_ed25519".into(),
             repo_path: "/root/ARENA_3.0".into(),
             repo_url: "git@github.com:o/r.git".into(),

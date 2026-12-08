@@ -190,7 +190,8 @@ pub struct AgentNotes {
 
 impl AgentNotes {
     /// From config: `CONDA_ENV` and the repo path as setup has it
-    /// ([`crate::setup::repo_path`]; an error without `BACKUP_REPO_PATH` or `ARENA_REPO_NAME`).
+    /// ([`crate::setup::repo_path`]: `BACKUP_REPO_PATH`, else `/root/<ARENA_REPO_NAME>`, default
+    /// `/root/ARENA_materials`).
     pub fn from_config(cfg: &Config) -> Result<Self> {
         Ok(Self::new(cfg.get("CONDA_ENV").unwrap_or("arena-env"), &crate::setup::repo_path(cfg)?))
     }

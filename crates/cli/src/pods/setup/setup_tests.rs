@@ -29,7 +29,7 @@ fn target(port: u16) -> SshTarget {
 
 fn scfg() -> SetupConfig {
     SetupConfig {
-        key_local: "/local/key".into(),
+        key_local: Some("/local/key".into()),
         key_remote: "/root/.ssh/id_ed25519".into(),
         repo_path: "/root/ARENA_materials".into(),
         repo_url: "git@github.com:o/r.git".into(),

@@ -1129,7 +1129,11 @@ pub(crate) fn config_report(cfg: &Config, provider_name: &str) -> (String, Vec<S
     }
 
     println!("\nBackup (git `backup` + file `pull`):");
-    cfg_row(&mut out, cfg, &mut missing, "ARENA_REPO_NAME", false, false);
+    // The cohort repo: each half defaults to the public course's, so not cfg_row's view.
+    for (key, value) in [("ARENA_REPO_OWNER", arena_core::setup::repo_owner(cfg)), ("ARENA_REPO_NAME", arena_core::setup::repo_name(cfg))] {
+        let default = if cfg.get(key).is_some_and(|v| !v.trim().is_empty()) { "" } else { " (default)" };
+        println!("  · {key:<28} {value}{default}");
+    }
     // The `upstream` remote setup adds to each pod's checkout: a default, so not cfg_row's view.
     match arena_core::setup::upstream_url(cfg) {
         Ok(Some(url)) => println!(
@@ -1323,6 +1327,8 @@ pub(crate) fn config_report(cfg: &Config, provider_name: &str) -> (String, Vec<S
         println!("  {} git deploy key (local)    {resolved}", if readable(&resolved) { "✓" } else { "⚠" });
         let pubk = format!("{resolved}.pub");
         println!("  {} git deploy key .pub       {pubk}", if readable(&pubk) { "✓" } else { "⚠" });
+    } else {
+        println!("  · git deploy key (local)    not set — pods clone the repo over https; backups copy files but can't push");
     }
     admin_key_rows(cfg).iter().for_each(|l| println!("{l}"));
     let plan = cfg.fleet_file(arena_core::config::PLAN_FILE);

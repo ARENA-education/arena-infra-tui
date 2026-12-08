@@ -59,15 +59,21 @@ pub fn repo_path(cfg: &Config) -> String {
 }
 
 /// The repo every pod's checkout must have as `origin` before arena pushes anything to it, as
-/// `owner/name`: config `ARENA_REPO_OWNER` and `ARENA_REPO_NAME`, the repo `pods setup` points
-/// `origin` at (`git@github.com:{owner}/{name}.git`, [`crate::setup::SetupConfig::from_config`]).
+/// `owner/name`: config `ARENA_REPO_OWNER` and `ARENA_REPO_NAME`, each defaulting to the public
+/// course's ([`crate::setup::repo_owner`] / [`crate::setup::repo_name`]) — the repo `pods setup`
+/// points `origin` at ([`crate::setup::SetupConfig::from_config`]).
 ///
-/// `None` (no check) when either is unset or empty, and when either holds a `/` or whitespace,
-/// which no GitHub owner or repo name has: the backup script's `WRONG_ORIGIN` line reads the
-/// configured repo as its first word.
+/// `None` (no check) when neither is set — the default public repo takes no push, so there is
+/// nothing to guard — and when either holds a `/` or whitespace, which no GitHub owner or repo
+/// name has: the backup script's `WRONG_ORIGIN` line reads the configured repo as its first word.
 pub fn configured_repo(cfg: &Config) -> Option<String> {
-    let part = |key: &str| cfg.get(key).map(str::trim).filter(|v| !v.is_empty() && !v.contains('/') && !v.contains(char::is_whitespace));
-    Some(format!("{}/{}", part("ARENA_REPO_OWNER")?, part("ARENA_REPO_NAME")?))
+    let set = |key: &str| cfg.get(key).is_some_and(|v| !v.trim().is_empty());
+    if !set("ARENA_REPO_OWNER") && !set("ARENA_REPO_NAME") {
+        return None;
+    }
+    let plain = |v: &str| !v.contains('/') && !v.contains(char::is_whitespace);
+    let (owner, name) = (crate::setup::repo_owner(cfg), crate::setup::repo_name(cfg));
+    (plain(owner) && plain(name)).then(|| format!("{owner}/{name}"))
 }
 
 impl BackupConfig {
@@ -3472,18 +3478,20 @@ done
         assert_eq!(c.branch_for("luna"), "autocommit-arena8-w1d2-luna");
     }
 
-    /// The configured repo is `owner/name` when both are set, else no check.
+    /// The configured repo is `owner/name`, each defaulting to the public course's once either is
+    /// set; no check with neither, or for a value no GitHub repo has.
     #[test]
     fn the_configured_repo_is_owner_and_name_or_no_check() {
         let cases = [
             ("ARENA_REPO_OWNER=styme3279\nARENA_REPO_NAME=ARENA_materials\n", Some("styme3279/ARENA_materials")),
             ("ARENA_REPO_OWNER= nickypro \nARENA_REPO_NAME=arena-sandbox-materials\n", Some("nickypro/arena-sandbox-materials")),
-            ("ARENA_REPO_NAME=ARENA_materials\n", None),
-            ("ARENA_REPO_OWNER=styme3279\n", None),
-            ("ARENA_REPO_OWNER=\nARENA_REPO_NAME=r\n", None),
+            ("ARENA_REPO_NAME=ARENA_materials\n", Some("ARENA-education/ARENA_materials")),
+            ("ARENA_REPO_OWNER=styme3279\n", Some("styme3279/ARENA_materials")),
+            ("ARENA_REPO_OWNER=\nARENA_REPO_NAME=r\n", Some("ARENA-education/r")),
             ("ARENA_REPO_OWNER=a b\nARENA_REPO_NAME=r\n", None),
             ("ARENA_REPO_OWNER=o/x\nARENA_REPO_NAME=r\n", None),
             ("", None),
+            ("ARENA_REPO_OWNER=\nARENA_REPO_NAME= \n", None),
         ];
         for (text, want) in cases {
             let cfg = Config::parse(text);

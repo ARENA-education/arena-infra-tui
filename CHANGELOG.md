@@ -19,6 +19,21 @@ alone tells releases apart. Say the new version in the entry that bumps it.
 Before this file, see the merged pull requests on GitHub (master `a335316`, 2026-10-21, and
 earlier).
 
+## 2026-12-08 · setup works without a cohort repo or deploy key
+- `pods up` / `pods setup` no longer stop at `missing ARENA_REPO_OWNER` (or `ARENA_REPO_NAME`,
+  `GIT_SSH_KEY_LOCAL`). With none of them set, each pod gets the public course repo,
+  `ARENA-education/ARENA_materials`, cloned over https, and no deploy key is copied.
+- Without a deploy key, backups still copy each pod's files, but the git push fails: GitHub
+  won't take a push over https without credentials. Set a deploy key and your own repo to back
+  up to git.
+- `config check` shows the repo it will use, marked `(default)` when it isn't set, and says when
+  no deploy key is set.
+
+### Config
+- `ARENA_REPO_OWNER` defaults to `ARENA-education`, and `ARENA_REPO_NAME` to `ARENA_materials`.
+  A config that sets them is unchanged.
+- `GIT_SSH_KEY_LOCAL` is optional. Unset, `origin` is `https://github.com/<owner>/<name>.git`.
+
 ## 2026-11-05 · config.env.example lists 100 machine names
 - The example's `MACHINE_NAME_LIST` now has 100 names: the original 55 and 45 more, chosen to be
   short and spelled as they sound. The list is sorted alphabetically.
