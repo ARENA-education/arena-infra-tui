@@ -2703,9 +2703,16 @@ mod tests {
             }
             (victim_intact(&push), log)
         };
-        // The attack is real: the old argv on an un-munged archive damages the victim.
+        // The attack is real: the old argv on an un-munged archive damages the victim — unless
+        // this rsync blocks it by itself (the 2025 symlink fixes: Ubuntu 24.04's patched 3.2.x,
+        // 3.4+), which the dirlink probe tells; then the fixture can't show the attack, and the
+        // defences below are still checked.
         let (intact, log) = scenario("sec1-old", false, true);
-        assert!(!intact, "the reviewer's scenario no longer reproduces — the fixture proves nothing: {log}");
+        if crate::volume::fake_ssh::rsync_writes_through_dirlinks() {
+            assert!(!intact, "the reviewer's scenario no longer reproduces — the fixture proves nothing: {log}");
+        } else {
+            eprintln!("this rsync blocks the old scenario by itself: only the defences are checked");
+        }
         // Today: the argv alone (no holding area, the names excluded) …
         let (intact, log) = scenario("sec1-argv", false, false);
         assert!(intact, "today's argv: {log}");
