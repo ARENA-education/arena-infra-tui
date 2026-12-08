@@ -1,4 +1,5 @@
-//! Vast.ai backend, talking to the v0 REST API (https://console.vast.ai/api/v0).
+//! Vast.ai backend, talking to the v0 REST API (https://console.vast.ai/api/v0); the
+//! instance listing alone is on v1 (v0's is retired).
 //!
 //! Vast's model differs from RunPod's named-pod model: you don't create a machine by name,
 //! you *rent an offer*. So [`create_pod`](VastProvider::create_pod) searches the marketplace
@@ -1110,6 +1111,32 @@ fn parse_instance(v: &Value) -> Pod {
     }
 }
 
+/// Instances per `GET /api/v1/instances/` page (the vast CLI's own page size).
+const LIST_PAGE: u32 = 25;
+/// Pages a listing may take before it's treated as runaway paging (5000 instances).
+const LIST_MAX_PAGES: usize = 200;
+
+/// The v1 API root for `base`: Vast serves the instance listing only under `/api/v1` now,
+/// while the rest of this provider still talks v0. A base without a trailing `/api/v0` (a
+/// test server, an operator's proxy) is used as is.
+fn v1_base(base: &str) -> String {
+    let b = base.trim_end_matches('/');
+    match b.strip_suffix("/api/v0") {
+        Some(root) => format!("{root}/api/v1"),
+        None => b.to_string(),
+    }
+}
+
+/// A v1 listing page's `next_token`: the cursor for the next page, `None` on the last
+/// (`null`, absent or empty).
+fn next_token(body: &Value) -> Option<String> {
+    match body.get("next_token")? {
+        Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
 /// The instance objects in a 2xx `GET /instances/` body: an `instances` array (or a bare
 /// array). Any other shape is schema drift and must be an error, not an empty list — the
 /// proxy merge reads "listed OK without instance X" as "X was terminated", so an
@@ -1165,10 +1192,35 @@ impl Provider for VastProvider {
     /// A throttled listing (429) is waited out and retried by the shared request path
     /// ([`crate::http::exchange`]: Vast's own `retry_after`, within the caller's bound — a
     /// dashboard's is short) — live, one 429 made an idle Vast account read `unknown`.
+    ///
+    /// Lists through `GET /api/v1/instances/` — Vast retired the v0 listing (410 Gone,
+    /// `deprecated_endpoint`) — following its `next_token` pages, as the vast CLI does.
+    /// Every page must arrive: a partial listing reads as "those pods are gone" downstream,
+    /// so a repeated token or a runaway page count is an error, never a short list.
     async fn list_pods(&self) -> Result<Vec<Pod>> {
-        let url = format!("{}/instances/", self.base);
-        let body = send_json(self.auth(self.client.get(&url)), "vast list").await?;
-        Ok(instances_array(&body)?.iter().map(parse_instance).collect())
+        let url = format!("{}/instances/", v1_base(&self.base));
+        let order = json!([{"col": "id", "dir": "asc"}]).to_string();
+        let limit = LIST_PAGE.to_string();
+        let mut pods = Vec::new();
+        let mut after: Option<String> = None;
+        for _ in 0..LIST_MAX_PAGES {
+            let mut query = vec![("limit", limit.clone()), ("order_by", order.clone())];
+            if let Some(t) = &after {
+                query.push(("after_token", t.clone()));
+            }
+            let body = send_json(self.auth(self.client.get(&url).query(&query)), "vast list").await?;
+            pods.extend(instances_array(&body)?.iter().map(parse_instance));
+            match next_token(&body) {
+                None => return Ok(pods),
+                Some(t) if after.as_deref() == Some(t.as_str()) => {
+                    return Err(Error::provider(format!("vast list: next_token {t:?} repeated — refusing a partial listing")));
+                }
+                Some(t) => after = Some(t),
+            }
+        }
+        Err(Error::provider(format!(
+            "vast list: still paging after {LIST_MAX_PAGES} pages of {LIST_PAGE} — refusing a partial listing"
+        )))
     }
 
     /// Search, rent the cheapest fitting offer, then attach the cohort keys to it. An offer
@@ -1413,6 +1465,39 @@ mod tests {
         let e = crate::ratelimit::waits_within(Duration::from_secs(2), provider(&srv.base).list_pods()).await.unwrap_err();
         assert_eq!((e.kind(), srv.requests.lock().unwrap().len()), (Some(K::RateLimited), 1), "{e}");
         assert!(e.to_string().contains("next request in 12 s"), "{e}");
+    }
+
+    #[test]
+    fn listing_goes_to_v1_and_other_calls_stay_on_v0() {
+        assert_eq!(v1_base(BASE), "https://console.vast.ai/api/v1");
+        assert_eq!(v1_base("https://console.vast.ai/api/v0/"), "https://console.vast.ai/api/v1");
+        assert_eq!(v1_base("http://127.0.0.1:9"), "http://127.0.0.1:9");
+        assert_eq!(next_token(&json!({"next_token": null})), None);
+        assert_eq!(next_token(&json!({"next_token": ""})), None);
+        assert_eq!(next_token(&json!({})), None);
+        assert_eq!(next_token(&json!({"next_token": "abc"})).as_deref(), Some("abc"));
+    }
+
+    /// Every v1 page is fetched (with the previous page's token) and joined; a token that
+    /// comes back again is an error, not a short list.
+    #[tokio::test]
+    async fn listing_follows_next_token_and_fails_closed_on_a_loop() {
+        let srv = serve(vec![
+            canned(200, "application/json", r#"{"instances": [{"id": 1, "label": "a"}], "next_token": "T1"}"#),
+            canned(200, "application/json", r#"{"instances": [{"id": 2, "label": "b"}], "next_token": null}"#),
+        ]);
+        let pods = provider(&srv.base).list_pods().await.unwrap();
+        assert_eq!(pods.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        let reqs = srv.requests.lock().unwrap().clone();
+        assert_eq!(reqs.len(), 2);
+        assert!(reqs[0].starts_with("GET /instances/?limit=25") && !reqs[0].contains("after_token"), "{reqs:?}");
+        assert!(reqs[1].contains("after_token=T1"), "{reqs:?}");
+        let srv = serve(vec![
+            canned(200, "application/json", r#"{"instances": [{"id": 1}], "next_token": "T1"}"#),
+            canned(200, "application/json", r#"{"instances": [{"id": 2}], "next_token": "T1"}"#),
+        ]);
+        let e = provider(&srv.base).list_pods().await.unwrap_err();
+        assert!(e.to_string().contains("repeated"), "{e}");
     }
 
     #[test]
