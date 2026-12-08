@@ -94,7 +94,8 @@ fn agent_notes_switch_and_config() {
     assert!(SetupConfig::from_config(&cfg("AGENT_NOTES=maybe")).unwrap_err().to_string().contains("AGENT_NOTES"));
     // `--notes-only` needs no deploy key, only where the repo is.
     assert_eq!(AgentNotes::from_config(&Config::parse("ARENA_REPO_NAME=r\n")).unwrap(), AgentNotes::new("arena-env", "/root/r"));
-    assert!(AgentNotes::from_config(&Config::parse("")).unwrap_err().to_string().contains("ARENA_REPO_NAME"));
+    // No repo configured: the default course repo's place.
+    assert_eq!(AgentNotes::from_config(&Config::parse("")).unwrap(), AgentNotes::new("arena-env", "/root/ARENA_materials"));
 }
 
 /// In a whole setup the notes are a best-effort step once the env and the agents are there —

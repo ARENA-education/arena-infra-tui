@@ -1137,8 +1137,8 @@ async fn a_restart_whose_setup_fails_says_not_to_restart_again() {
     assert!(e.contains("arena pods setup devtest-alpha") && e.contains("not another restart"), "{e}");
     assert_eq!(f.calls(), ["restart r-alpha"]);
     assert!(proxy_file(&dir.0).contains("name=devtest-alpha"), "the proxy is synced anyway");
-    // Setup that can't run at all (no repo config) is caught BEFORE the wipe.
-    let bare = Config::parse("MACHINE_NAME_PREFIX=devtest\nMACHINE_NAME_LIST=(alpha)\n");
+    // Setup that can't run at all (a setting it refuses) is caught BEFORE the wipe.
+    let bare = Config::parse("MACHINE_NAME_PREFIX=devtest\nMACHINE_NAME_LIST=(alpha)\nARENA_UPSTREAM_REPO=not a repo\n");
     let f = fleet();
     let e = handle_restart(&f, remote.clone(), &bare, "alpha", restart_opts(true), FAST, "/nonexistent").await.unwrap_err();
     assert!(format!("{e:#}").contains("pass --no-setup"), "{e:#}");

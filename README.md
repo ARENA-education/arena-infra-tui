@@ -98,7 +98,7 @@ Add these on top. [Getting started](#getting-started) walks through them in orde
 | Add | What you get | Config keys |
 | --- | --- | --- |
 | **[The proxy](#the-proxy)** (recommended) | One stable address per machine: participants' `~/.ssh/config` never changes | `SSH_PROXY_HOST`, `SSH_PROXY_STARTING_PORT` |
-| **Setup** (drop `--no-setup`) | Each pod gets the deploy key, the cohort repo, tokens and the VS Code warm-up | `ARENA_REPO_OWNER`, `ARENA_REPO_NAME`, `GIT_SSH_KEY_LOCAL` |
+| **Setup** (drop `--no-setup`) | Each pod gets the cohort repo, tokens and the VS Code warm-up; with a deploy key, also the key (so backups can push) | None needed: the repo defaults to `ARENA-education/ARENA_materials`, cloned over https. For your own repo: `ARENA_REPO_OWNER`, `ARENA_REPO_NAME`, `GIT_SSH_KEY_LOCAL` |
 | **Day branches** | Each pod's work on its own `autocommit-<prefix>-w1d2-<machine>` branch | `ARENA_START_DATE` |
 | **Backups on cron** | A git push and an rsync copy of every pod, every 15 minutes | `LOCAL_BACKUP_DIR` |
 | **Morning health check on cron** | `pods test --deep` on every cohort pod each morning (`arena cron install --health 07:20`): a pass / warn / fail row per pod, and the dashboard's HLTH column | |
@@ -239,8 +239,8 @@ arena --config ./config.env config check                   # a ✓ / ✗ row per
 | `MACHINE_NAME_PREFIX`, `MACHINE_NAME_LIST` | Pod names: `arena-apple`, `arena-bloom`, …; a name's place in the list is its proxy port |
 | `SHARED_SSH_KEY_PATH` | The shared SSH key from step 2 |
 | `GPU_TYPE`, `NUM_GPUS`, `CLOUD_TYPE`, `IMAGE`, `DISK_GB` | What `create`/`up` make when no flag says otherwise |
-| `ARENA_REPO_OWNER`, `ARENA_REPO_NAME` | The cohort repo the pods push to |
-| `GIT_SSH_KEY_LOCAL`, `GIT_SSH_KEY_REMOTE` | The deploy key here, and where it goes on each pod |
+| `ARENA_REPO_OWNER`, `ARENA_REPO_NAME` | The cohort repo the pods push to (default `ARENA-education/ARENA_materials`) |
+| `GIT_SSH_KEY_LOCAL`, `GIT_SSH_KEY_REMOTE` | The deploy key here, and where it goes on each pod (unset: the repo is cloned over https and backups can't push) |
 | `ADMIN_SSH_KEY_PATH` | Optional: the admin key from step 2, on the proxy box |
 | `ARENA_START_DATE` | The program's first Monday: day branches are named `w<week>d<day>` from it |
 | `LOCAL_BACKUP_DIR` | Where the rsync backups go (make it absolute) |
