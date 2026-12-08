@@ -12,7 +12,7 @@ body:
         Put private details (who, which box, production specifics) in your own operator notes, not here.
         For ARENA's operators that's `/srv/arena-ops-notes/YYYY-MM-DD-<topic>.md` on the control box.
 
-        One problem per issue. Search the [open pain points](https://github.com/nickypro/arena-infra-rs/issues?q=is%3Aissue+is%3Aopen+label%3Apain-point) first, and add to an existing one if it fits.
+        One problem per issue. Search the [open pain points](https://github.com/ARENA-education/arena-infra-tui/issues?q=is%3Aissue+is%3Aopen+label%3Apain-point) first, and add to an existing one if it fits.
   - type: textarea
     id: goal
     attributes:

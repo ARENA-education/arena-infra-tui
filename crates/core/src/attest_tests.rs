@@ -7,6 +7,11 @@
 use super::*;
 use serde_json::json;
 
+/// The release workflow as it was when the recorded attestations (`fixtures/`) were made: the
+/// repository was `nickypro/arena-infra-rs` until its transfer to `ARENA-education/arena-infra-tui` (2026-12-08; the same
+/// repository id). The fixtures can't be re-signed, so the tests that check them pin this.
+const RECORDED: Expected = Expected { repo: "nickypro/arena-infra-rs", ..RELEASE };
+
 const FIXTURE: &str = include_str!("fixtures/attestation_v2.0.261028.1916.json");
 const PREVIOUS: &str = include_str!("fixtures/attestation_v2.0.261028.1827.json");
 
@@ -79,7 +84,7 @@ impl Source for Canned {
 #[test]
 fn the_recorded_release_attestation_proves_its_binaries_together_and_each_alone() {
     let all: Vec<(&str, &str)> = SUBJECTS.to_vec();
-    let proofs = std::iter::once(check(&bundle(), &RELEASE, &all)).chain(SUBJECTS.iter().map(|f| check(&bundle(), &RELEASE, &[*f])));
+    let proofs = std::iter::once(check(&bundle(), &RECORDED, &all)).chain(SUBJECTS.iter().map(|f| check(&bundle(), &RECORDED, &[*f])));
     for proof in proofs {
         let proof = proof.unwrap();
         let s = &proof.signer;
@@ -94,7 +99,7 @@ fn the_recorded_release_attestation_proves_its_binaries_together_and_each_alone(
              run https://github.com/nickypro/arena-infra-rs/actions/runs/40753802298/attempts/1, logged 2026-10-28T19:25:45Z"
         );
     }
-    let previous = check(&previous_bundle(), &RELEASE, &[(NAME, PREV_SHA), (TUI, PREV_TUI_SHA)]).unwrap();
+    let previous = check(&previous_bundle(), &RECORDED, &[(NAME, PREV_SHA), (TUI, PREV_TUI_SHA)]).unwrap();
     assert_eq!(previous.logged.as_deref(), Some("2026-10-28T18:38:34Z"));
 }
 
@@ -105,10 +110,10 @@ fn a_tampered_subject_digest_is_refused() {
     let mut s = statement(&bundle());
     let subject = s["subject"].as_array_mut().unwrap().iter_mut().find(|x| x["name"] == NAME).unwrap();
     subject["digest"]["sha256"] = json!(OTHER);
-    let e = check(&with_statement(bundle(), &s), &RELEASE, &[(NAME, OTHER)]).unwrap_err();
+    let e = check(&with_statement(bundle(), &s), &RECORDED, &[(NAME, OTHER)]).unwrap_err();
     assert!(e.starts_with("Sigstore verification failed: invalid signature: DSSE signature verification failed"), "{e}");
 
-    let e = check(&bundle(), &RELEASE, &[(NAME, OTHER)]).unwrap_err();
+    let e = check(&bundle(), &RECORDED, &[(NAME, OTHER)]).unwrap_err();
     assert!(e.contains("does not match any subject"), "{e}");
 }
 
@@ -117,14 +122,14 @@ fn a_tampered_subject_digest_is_refused() {
 #[tokio::test]
 async fn binaries_from_different_releases_are_refused() {
     let v = verifier().unwrap();
-    let e = verify(&Canned(Some(answer())), &v, &RELEASE, &[(NAME, SHA), (TUI, PREV_TUI_SHA)]).await.unwrap_err();
+    let e = verify(&Canned(Some(answer())), &v, &RECORDED, &[(NAME, SHA), (TUI, PREV_TUI_SHA)]).await.unwrap_err();
     assert!(e.ends_with(&format!("it names {TUI} with sha256 {TUI_SHA}, not this file's {PREV_TUI_SHA}")), "{e}");
     assert!(e.starts_with(&format!("{NAME} and {TUI}: no attestation proves they were built by ")), "{e}");
 
     let previous = serde_json::from_str::<Value>(PREVIOUS).unwrap();
-    let e = verify(&Canned(Some(previous.clone())), &v, &RELEASE, &[(NAME, PREV_SHA), (TUI, TUI_SHA)]).await.unwrap_err();
+    let e = verify(&Canned(Some(previous.clone())), &v, &RECORDED, &[(NAME, PREV_SHA), (TUI, TUI_SHA)]).await.unwrap_err();
     assert!(e.ends_with(&format!("not this file's {TUI_SHA}")), "{e}");
-    assert!(verify(&Canned(Some(previous)), &v, &RELEASE, &[(NAME, PREV_SHA), (TUI, PREV_TUI_SHA)]).await.is_ok());
+    assert!(verify(&Canned(Some(previous)), &v, &RECORDED, &[(NAME, PREV_SHA), (TUI, PREV_TUI_SHA)]).await.is_ok());
 }
 
 /// Expecting another workflow of the repository, or the release workflow on another ref
@@ -133,14 +138,14 @@ async fn binaries_from_different_releases_are_refused() {
 #[test]
 fn a_wrong_workflow_or_ref_is_refused() {
     for expected in [
-        Expected { workflow: ".github/workflows/ci.yml", ..RELEASE },
-        Expected { git_ref: "refs/heads/main", ..RELEASE },
-        Expected { git_ref: "refs/pull/18/merge", ..RELEASE },
+        Expected { workflow: ".github/workflows/ci.yml", ..RECORDED },
+        Expected { git_ref: "refs/heads/main", ..RECORDED },
+        Expected { git_ref: "refs/pull/18/merge", ..RECORDED },
     ] {
         let e = check(&bundle(), &expected, &[(NAME, SHA)]).unwrap_err();
         assert!(e.contains("identity mismatch") && e.contains(&expected.identity()), "{e}");
     }
-    let dispatched = Expected { trigger: "workflow_dispatch", ..RELEASE };
+    let dispatched = Expected { trigger: "workflow_dispatch", ..RECORDED };
     let e = check(&bundle(), &dispatched, &[(NAME, SHA)]).unwrap_err();
     assert_eq!(e, "its certificate's trigger is workflow_run, not workflow_dispatch");
 }
@@ -149,11 +154,11 @@ fn a_wrong_workflow_or_ref_is_refused() {
 /// repository of the same name with another id (deleted and re-created by someone else).
 #[test]
 fn a_wrong_repo_is_refused() {
-    let fork = Expected { repo: "someone/arena-infra-rs", ..RELEASE };
+    let fork = Expected { repo: "someone/arena-infra-rs", ..RECORDED };
     let e = check(&bundle(), &fork, &[(NAME, SHA)]).unwrap_err();
     assert!(e.contains("identity mismatch") && e.contains("someone/arena-infra-rs"), "{e}");
 
-    let recreated = Expected { repo_id: "999999999", ..RELEASE };
+    let recreated = Expected { repo_id: "999999999", ..RECORDED };
     let e = check(&bundle(), &recreated, &[(NAME, SHA)]).unwrap_err();
     assert_eq!(e, "its certificate's repository id is 1368824951, not 999999999");
 }
@@ -166,7 +171,7 @@ fn a_tampered_signature_is_refused() {
     let mid = sig.len() / 2;
     sig[mid] ^= 1;
     b["dsseEnvelope"]["signatures"][0]["sig"] = Value::String(crate::base64::encode(&sig));
-    let e = check(&b, &RELEASE, &[(NAME, SHA)]).unwrap_err();
+    let e = check(&b, &RECORDED, &[(NAME, SHA)]).unwrap_err();
     assert!(e.starts_with("Sigstore verification failed: invalid signature: DSSE signature verification failed"), "{e}");
 }
 
@@ -174,7 +179,7 @@ fn a_tampered_signature_is_refused() {
 #[test]
 fn a_tampered_certificate_is_refused() {
     let b = with_cert_bytes(bundle(), b"release.yml", b"releasx.yml");
-    let e = check(&b, &RELEASE, &[(NAME, SHA)]).unwrap_err();
+    let e = check(&b, &RECORDED, &[(NAME, SHA)]).unwrap_err();
     assert!(e.starts_with("Sigstore verification failed: "), "{e}");
 }
 
@@ -206,7 +211,7 @@ fn a_tampered_log_entry_is_refused() {
         (no_proof, "bundle must have an inclusion proof"),
         (swapped, "certificate chain is invalid: certificate chain validation failed: CertNotValidYet"),
     ] {
-        let e = check(&b, &RELEASE, &[(NAME, SHA)]).unwrap_err();
+        let e = check(&b, &RECORDED, &[(NAME, SHA)]).unwrap_err();
         assert!(e.starts_with("Sigstore verification failed: ") && e.contains(said), "{said}: {e}");
     }
 }
@@ -217,13 +222,13 @@ fn a_tampered_log_entry_is_refused() {
 async fn a_missing_attestation_is_refused() {
     let v = verifier().unwrap();
     for none in [json!({"attestations": []}), json!({})] {
-        let e = verify(&Canned(Some(none)), &v, &RELEASE, &[(NAME, SHA), (TUI, TUI_SHA)]).await.unwrap_err();
+        let e = verify(&Canned(Some(none)), &v, &RECORDED, &[(NAME, SHA), (TUI, TUI_SHA)]).await.unwrap_err();
         assert_eq!(e, format!("{NAME}: GitHub has no build-provenance attestation for it (sha256 {SHA})"));
     }
     let only_url = json!({"attestations": [{"bundle_url": "https://x"}, {"bundle": null}]});
-    let e = verify(&Canned(Some(only_url)), &v, &RELEASE, &[(NAME, SHA)]).await.unwrap_err();
+    let e = verify(&Canned(Some(only_url)), &v, &RECORDED, &[(NAME, SHA)]).await.unwrap_err();
     assert!(e.ends_with("lists 2 attestation(s) for it, none with its bundle inline (this build can't read `bundle_url`)"), "{e}");
-    let e = verify(&Canned(None), &v, &RELEASE, &[(NAME, SHA)]).await.unwrap_err();
+    let e = verify(&Canned(None), &v, &RECORDED, &[(NAME, SHA)]).await.unwrap_err();
     assert!(e.contains("couldn't read its build-provenance attestation") && e.contains("rate limit"), "{e}");
 }
 
@@ -235,16 +240,16 @@ async fn bundles_of_other_signers_are_set_aside_and_the_workflows_tried() {
     let v = verifier().unwrap();
     let other = with_cert_bytes(bundle(), b"release.yml", b"releasx.yml");
     let mixed = json!({"attestations": [{"bundle": {"mediaType": "nonsense"}}, {"bundle": other}, {"bundle": bundle()}]});
-    let proof = verify(&Canned(Some(mixed)), &v, &RELEASE, &[(NAME, SHA), (TUI, TUI_SHA)]).await.unwrap();
+    let proof = verify(&Canned(Some(mixed)), &v, &RECORDED, &[(NAME, SHA), (TUI, TUI_SHA)]).await.unwrap();
     assert_eq!(proof.signer.repo_id.as_deref(), Some("1368824951"));
 
     let without = json!({"attestations": [{"bundle": {"mediaType": "nonsense"}}, {"bundle": other}]});
-    let e = verify(&Canned(Some(without)), &v, &RELEASE, &[(NAME, SHA)]).await.unwrap_err();
-    assert!(e.starts_with(&format!("{NAME}: no attestation proves they were built by {}: it isn't a Sigstore bundle", RELEASE.identity())), "{e}");
+    let e = verify(&Canned(Some(without)), &v, &RECORDED, &[(NAME, SHA)]).await.unwrap_err();
+    assert!(e.starts_with(&format!("{NAME}: no attestation proves they were built by {}: it isn't a Sigstore bundle", RECORDED.identity())), "{e}");
     assert!(e.ends_with("; none is signed by it (signed by: https://github.com/nickypro/arena-infra-rs/.github/workflows/releasx.yml@refs/heads/master)"), "{e}");
 
     let many = json!({"attestations": (0..15).map(|_| json!({"bundle": bundle()})).collect::<Vec<_>>()});
-    let e = verify(&Canned(Some(many)), &v, &RELEASE, &[(NAME, OTHER)]).await.unwrap_err();
+    let e = verify(&Canned(Some(many)), &v, &RECORDED, &[(NAME, OTHER)]).await.unwrap_err();
     assert_eq!(e.matches("does not match any subject").count(), MAX_BUNDLES, "at most MAX_BUNDLES are verified: {e}");
 }
 
@@ -266,9 +271,9 @@ fn release_signer() -> Signer {
 /// Every pinned claim, one wrong (or missing) at a time; the claims only shown don't matter.
 #[test]
 fn each_pinned_claim_must_be_the_release_workflows() {
-    assert_eq!(RELEASE.check_signer(&release_signer()), Ok(()));
+    assert_eq!(RECORDED.check_signer(&release_signer()), Ok(()));
     let shown = Signer { commit: Some("x".into()), run: None, ..release_signer() };
-    assert_eq!(RELEASE.check_signer(&shown), Ok(()));
+    assert_eq!(RECORDED.check_signer(&shown), Ok(()));
     type Change = fn(&mut Signer);
     let cases: [(Change, &str); 9] = [
         (|s| s.identity = Some("https://github.com/nickypro/arena-infra-rs/.github/workflows/ci.yml@refs/heads/master".into()), "identity is https://github.com/nickypro/arena-infra-rs/.github/workflows/ci.yml@refs/heads/master"),
@@ -284,7 +289,7 @@ fn each_pinned_claim_must_be_the_release_workflows() {
     for (change, said) in cases {
         let mut s = release_signer();
         change(&mut s);
-        let e = RELEASE.check_signer(&s).unwrap_err();
+        let e = RECORDED.check_signer(&s).unwrap_err();
         assert!(e.starts_with("its certificate's ") && e.contains(said), "{said}: {e}");
     }
 }
@@ -328,7 +333,7 @@ fn the_api_answer_reads_as_its_bundles() {
 
 #[test]
 fn the_release_workflow_is_this_repositorys() {
-    assert_eq!(RELEASE.identity(), "https://github.com/nickypro/arena-infra-rs/.github/workflows/release.yml@refs/heads/master");
+    assert_eq!(RELEASE.identity(), "https://github.com/ARENA-education/arena-infra-tui/.github/workflows/release.yml@refs/heads/master");
     assert!(crate::update::REPO_API.ends_with(&format!("/repos/{}", RELEASE.repo)), "update reads releases from the repository it verifies against");
 }
 

@@ -19,6 +19,18 @@ alone tells releases apart. Say the new version in the entry that bumps it.
 Before this file, see the merged pull requests on GitHub (master `a335316`, 2026-10-21, and
 earlier).
 
+## 2026-12-08 · releases come from ARENA-education/arena-infra-tui
+- The repository moved from `nickypro/arena-infra-rs` to `ARENA-education/arena-infra-tui`
+  (GitHub redirects the old links). `arena update` now reads releases from the new name and
+  accepts only releases its release workflow signed there.
+
+### Action needed
+- A build from before this release refuses it: the release's signature names the new
+  repository. Update once by hand, with the two sha256 values of your platform's `arena-…` and
+  `arena-tui-…` from the release's `SHA256SUMS`, after checking them with `gh attestation
+  verify` (docs/REFERENCE.md, `update`): `arena update --skip-attestation <arena sha256>,<arena-tui sha256>`.
+  Later updates check as before.
+
 ## 2026-12-08 · setup works without a cohort repo or deploy key
 - `pods up` / `pods setup` no longer stop at `missing ARENA_REPO_OWNER` (or `ARENA_REPO_NAME`,
   `GIT_SSH_KEY_LOCAL`). With none of them set, each pod gets the public course repo,

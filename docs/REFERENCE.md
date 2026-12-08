@@ -182,7 +182,7 @@ sudo arena update        # where root runs arena from someone else's ~/.cargo/bi
   Rekor entry (inclusion proof, checkpoint, signed timestamp); SLSA provenance naming *both*
   downloaded binaries with their digests (so they were built together: a genuine `arena-tui`
   from an older release can't be slipped in); and who signed: `.github/workflows/release.yml`,
-  started by CI's success (`workflow_run`), on `refs/heads/master` of `nickypro/arena-infra-rs`
+  started by CI's success (`workflow_run`), on `refs/heads/master` of `ARENA-education/arena-infra-tui`
   (GitHub's id 1368824951), on a GitHub-hosted runner. It says which run built them.
   `SHA256SUMS` alone comes from the same release, so it can't prove that. No attestation, or
   none that verifies: nothing is installed (nor run), and it says why. The new `arena` must
@@ -199,10 +199,10 @@ sudo arena update        # where root runs arena from someone else's ~/.cargo/bi
   ```bash
   # any machine with a current gh; the release's binaries for the box's platform (prod: aarch64)
   t=aarch64-unknown-linux-gnu; tag=vX.Y.YYMMDD.HHMM   # the release's tag (`arena update --check` names it)
-  gh release download $tag --repo nickypro/arena-infra-rs -p arena-$t -p arena-tui-$t
+  gh release download $tag --repo ARENA-education/arena-infra-tui -p arena-$t -p arena-tui-$t
   for f in arena-$t arena-tui-$t; do   # both must print the same run, or don't go on
-    gh attestation verify $f --repo nickypro/arena-infra-rs --deny-self-hosted-runners \
-      --cert-identity https://github.com/nickypro/arena-infra-rs/.github/workflows/release.yml@refs/heads/master \
+    gh attestation verify $f --repo ARENA-education/arena-infra-tui --deny-self-hosted-runners \
+      --cert-identity https://github.com/ARENA-education/arena-infra-tui/.github/workflows/release.yml@refs/heads/master \
       --source-ref refs/heads/master --format json --jq '.[0].verificationResult.signature.certificate.runInvocationURI'
   done
   sha256sum arena-$t arena-tui-$t
